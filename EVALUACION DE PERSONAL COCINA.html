@@ -1,0 +1,1082 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Evaluación de Personal - Welchez Café</title>
+    <!-- Chart.js para gráficas -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- html2pdf.js para descarga directa de PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --cafe-oscuro: #2C1A12;
+            --cafe-medio: #4A2E20;
+            --cafe-claro: #8C5A3C;
+            --crema-fondo: #F5EFE6;
+            --crema-tarjeta: #FFFFFF;
+            --dorado-acento: #C89B63;
+            --borde-suave: #DFD3C3;
+            --texto-principal: #231914;
+            --texto-secundario: #635349;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: var(--crema-fondo);
+            color: var(--texto-principal);
+            padding: 15px;
+            font-size: 13px;
+        }
+
+        /* BARRA DE GESTIÓN LOCAL (NO SE IMPRIME) */
+        .admin-bar {
+            max-width: 1050px;
+            margin: 0 auto 15px auto;
+            background: var(--cafe-oscuro);
+            color: #FFF;
+            padding: 12px 18px;
+            border-radius: 10px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+        }
+
+        .search-box {
+            display: flex;
+            gap: 8px;
+            flex: 1;
+            min-width: 240px;
+        }
+
+        .search-box input, .search-box select {
+            padding: 7px 11px;
+            border-radius: 6px;
+            border: 1px solid var(--dorado-acento);
+            font-family: inherit;
+            font-size: 12.5px;
+            background: #FFF;
+            color: var(--texto-principal);
+        }
+
+        .search-box input {
+            flex: 1;
+        }
+
+        .toolbar-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 7px;
+        }
+
+        .btn {
+            padding: 7px 12px;
+            border-radius: 6px;
+            font-family: inherit;
+            font-weight: 600;
+            font-size: 12px;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .btn-gold { background: var(--dorado-acento); color: var(--cafe-oscuro); }
+        .btn-gold:hover { background: #d6aa72; }
+        .btn-pdf { background: #1E6B52; color: #FFF; }
+        .btn-pdf:hover { background: #16523F; }
+        .btn-light { background: #FAF6F0; color: var(--cafe-oscuro); }
+        .btn-light:hover { background: #E6DCD1; }
+        .btn-danger { background: #9E2A2B; color: #FFF; }
+        .btn-danger:hover { background: #7D2021; }
+        .btn-edit-active { background: #2E7D32 !important; color: #FFF !important; }
+
+        /* HOJA PRINCIPAL TAMAÑO CARTA */
+        .sheet {
+            max-width: 1050px;
+            margin: 0 auto;
+            background: var(--crema-tarjeta);
+            border-radius: 10px;
+            box-shadow: 0 8px 25px rgba(44, 26, 18, 0.08);
+            border: 1px solid var(--borde-suave);
+            overflow: hidden;
+        }
+
+        header {
+            background: linear-gradient(135deg, var(--cafe-oscuro) 0%, var(--cafe-medio) 100%);
+            color: #FFFFFF;
+            padding: 13px 25px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 3px solid var(--dorado-acento);
+        }
+
+        .brand-title h1 {
+            font-family: 'Playfair Display', serif;
+            font-size: 20px;
+            color: #FAF6F0;
+        }
+
+        .brand-title p {
+            font-size: 10px;
+            color: var(--dorado-acento);
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            font-weight: 700;
+        }
+
+        .score-badge {
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(200, 155, 99, 0.5);
+            padding: 5px 15px;
+            border-radius: 8px;
+            text-align: right;
+        }
+
+        .score-badge span {
+            display: block;
+            font-size: 9.5px;
+            text-transform: uppercase;
+            color: #E6DCD1;
+        }
+
+        .score-badge strong {
+            font-size: 20px;
+            color: var(--dorado-acento);
+        }
+
+        /* DATOS DEL EVALUADO Y EVALUADOR */
+        .employee-info {
+            display: grid;
+            grid-template-columns: 1.6fr 1.6fr 1fr 1.1fr 0.9fr;
+            gap: 10px;
+            padding: 10px 25px;
+            background-color: #FDFBF7;
+            border-bottom: 1px solid var(--borde-suave);
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .input-group label {
+            font-size: 9.5px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--cafe-medio);
+            margin-bottom: 2px;
+        }
+
+        .input-group input {
+            padding: 5px 8px;
+            border: 1px solid var(--borde-suave);
+            border-radius: 5px;
+            font-family: inherit;
+            font-size: 11.5px;
+            color: var(--texto-principal);
+            background: #FFFFFF;
+        }
+
+        /* CUERPO DE EVALUACIÓN */
+        .main-content {
+            padding: 12px 25px 18px 25px;
+        }
+
+        .eval-section {
+            margin-bottom: 9px;
+            border: 1px solid var(--borde-suave);
+            border-radius: 6px;
+            overflow: hidden;
+        }
+
+        .section-header {
+            background-color: var(--cafe-oscuro);
+            color: #FFFFFF;
+            padding: 4.5px 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .section-header h2 {
+            font-size: 11.5px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+
+        .section-header-right {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .section-weight {
+            background: var(--dorado-acento);
+            color: var(--cafe-oscuro);
+            font-weight: 700;
+            font-size: 10.5px;
+            padding: 1.5px 8px;
+            border-radius: 12px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th {
+            background-color: #F4ECE1;
+            color: var(--cafe-oscuro);
+            font-size: 9.5px;
+            font-weight: 700;
+            text-transform: uppercase;
+            padding: 3.5px 6px;
+            text-align: center;
+            border-bottom: 1px solid var(--borde-suave);
+        }
+
+        th:first-child {
+            text-align: left;
+            padding-left: 14px;
+            width: 42%;
+        }
+
+        th sub {
+            font-size: 8.5px;
+            color: var(--cafe-claro);
+            margin-left: 2px;
+        }
+
+        td {
+            padding: 3px 6px;
+            border-bottom: 1px solid #EFE8DF;
+            text-align: center;
+            font-size: 11px;
+        }
+
+        td:first-child {
+            text-align: left;
+            padding-left: 14px;
+            font-weight: 500;
+        }
+
+        .editable-item[contenteditable="true"] {
+            background-color: #FFF9E6;
+            outline: 1px dashed var(--dorado-acento);
+            padding: 1px 4px;
+            border-radius: 3px;
+        }
+
+        .btn-del-row {
+            display: none;
+            background: #9E2A2B;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            padding: 1px 5px;
+            font-size: 9px;
+            cursor: pointer;
+            margin-right: 5px;
+        }
+
+        .edit-mode .btn-del-row {
+            display: inline-block;
+        }
+
+        .btn-add-row {
+            display: none;
+            background: var(--dorado-acento);
+            color: var(--cafe-oscuro);
+            border: none;
+            border-radius: 4px;
+            padding: 2px 8px;
+            font-size: 9.5px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .edit-mode .btn-add-row {
+            display: inline-block;
+        }
+
+        .max-val { font-weight: 600; color: var(--texto-secundario); }
+        .obtained-val { font-weight: 700; color: var(--cafe-oscuro); background-color: #FAF6F0; width: 50px; }
+
+        input[type="radio"] {
+            appearance: none;
+            width: 13px;
+            height: 13px;
+            border: 1.5px solid var(--cafe-claro);
+            border-radius: 50%;
+            cursor: pointer;
+            position: relative;
+            vertical-align: middle;
+        }
+
+        input[type="radio"]:checked {
+            border-color: var(--cafe-oscuro);
+            background-color: var(--cafe-oscuro);
+        }
+
+        input[type="radio"]:checked::after {
+            content: '';
+            position: absolute;
+            width: 5px;
+            height: 5px;
+            background: var(--dorado-acento);
+            border-radius: 50%;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        /* SECCIÓN INFERIOR: GRÁFICA HORIZONTAL + RESUMEN + FIRMAS */
+        .bottom-grid {
+            display: grid;
+            grid-template-columns: 1.45fr 1fr;
+            gap: 12px;
+            margin-top: 8px;
+            align-items: stretch;
+            page-break-inside: avoid;
+        }
+
+        .chart-box {
+            border: 1px solid var(--borde-suave);
+            border-radius: 6px;
+            padding: 6px 12px;
+            background: #FDFBF7;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .chart-box h3 {
+            font-size: 10px;
+            text-transform: uppercase;
+            color: var(--cafe-oscuro);
+            margin-bottom: 3px;
+            text-align: center;
+        }
+
+        .chart-wrapper {
+            position: relative;
+            height: 92px;
+            width: 100%;
+        }
+
+        .summary-box {
+            background: var(--cafe-oscuro);
+            color: #FFF;
+            border-radius: 6px;
+            padding: 8px 14px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .summary-line {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            padding: 2px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.12);
+        }
+
+        .summary-line.total {
+            border-bottom: none;
+            font-size: 13.5px;
+            font-weight: 700;
+            color: var(--dorado-acento);
+            padding-top: 4px;
+        }
+
+        .status-badge {
+            text-align: center;
+            background: rgba(200, 155, 99, 0.2);
+            color: var(--dorado-acento);
+            font-weight: 700;
+            font-size: 10px;
+            padding: 3px;
+            border-radius: 4px;
+            margin-top: 4px;
+        }
+
+        /* ESPACIO AMPLIO PARA FIRMAS */
+        .signatures {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 55px;
+            margin-top: 38px;
+            padding: 0 35px;
+            text-align: center;
+            page-break-inside: avoid;
+        }
+
+        .sig-line {
+            border-top: 1px solid var(--cafe-oscuro);
+            padding-top: 5px;
+            font-size: 10.5px;
+            font-weight: 600;
+            color: var(--cafe-oscuro);
+        }
+
+        /* ESTILOS COMPACTOS APLICADOS AL EXPORTAR PDF O IMPRIMIR */
+        .pdf-export-mode,
+        @media print {
+            max-width: 100% !important;
+            width: 100% !important;
+            box-shadow: none !important;
+            border: none !important;
+            border-radius: 0 !important;
+        }
+
+        .pdf-export-mode header { padding: 7px 14px !important; }
+        .pdf-export-mode .brand-title h1 { font-size: 16px !important; }
+        .pdf-export-mode .brand-title p { font-size: 9px !important; }
+        .pdf-export-mode .score-badge { padding: 3px 10px !important; }
+        .pdf-export-mode .score-badge strong { font-size: 17px !important; }
+        .pdf-export-mode .employee-info { padding: 5px 14px !important; gap: 8px !important; }
+        .pdf-export-mode .input-group label { font-size: 8.5px !important; margin-bottom: 1px !important; }
+        .pdf-export-mode .input-group input { border: none !important; border-bottom: 1px solid #888 !important; border-radius: 0 !important; padding: 1px 3px !important; font-size: 10px !important; font-weight: 600 !important; }
+        .pdf-export-mode .main-content { padding: 5px 14px 10px 14px !important; }
+        .pdf-export-mode .eval-section { margin-bottom: 4.5px !important; }
+        .pdf-export-mode .section-header { padding: 2.5px 10px !important; }
+        .pdf-export-mode .section-header h2 { font-size: 10px !important; }
+        .pdf-export-mode .section-weight { font-size: 9px !important; padding: 1px 6px !important; }
+        .pdf-export-mode th { padding: 2px 4px !important; font-size: 8px !important; }
+        .pdf-export-mode td { padding: 1.2px 4px !important; font-size: 9.2px !important; line-height: 1.12 !important; }
+        .pdf-export-mode input[type="radio"] { width: 10.5px !important; height: 10.5px !important; }
+        .pdf-export-mode .bottom-grid { margin-top: 5px !important; gap: 10px !important; }
+        .pdf-export-mode .chart-box { padding: 4px 8px !important; }
+        .pdf-export-mode .chart-wrapper { height: 74px !important; }
+        .pdf-export-mode .summary-box { padding: 5px 10px !important; }
+        .pdf-export-mode .summary-line { padding: 1.5px 0 !important; font-size: 9.2px !important; }
+        .pdf-export-mode .summary-line.total { font-size: 11.5px !important; padding-top: 2px !important; }
+        .pdf-export-mode .status-badge { font-size: 8.8px !important; padding: 2px !important; margin-top: 3px !important; }
+        .pdf-export-mode .signatures { margin-top: 34px !important; }
+        .pdf-export-mode .sig-line { font-size: 9.5px !important; }
+
+        /* CONFIGURACIÓN ESTRICTA DE IMPRESIÓN EN 1 SOLA HOJA CARTA */
+        @page {
+            size: letter portrait;
+            margin: 0.2in 0.25in;
+        }
+
+        @media print {
+            html, body {
+                height: 100%;
+                background: #FFFFFF !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            .admin-bar, .btn-del-row, .btn-add-row { display: none !important; }
+            .sheet { max-width: 100% !important; width: 100% !important; box-shadow: none !important; border: none !important; border-radius: 0 !important; }
+            header { padding: 7px 14px !important; }
+            .brand-title h1 { font-size: 16px !important; }
+            .brand-title p { font-size: 9px !important; }
+            .score-badge { padding: 3px 10px !important; }
+            .score-badge strong { font-size: 17px !important; }
+            .employee-info { padding: 5px 14px !important; gap: 8px !important; }
+            .input-group label { font-size: 8.5px !important; margin-bottom: 1px !important; }
+            .input-group input { border: none !important; border-bottom: 1px solid #888 !important; border-radius: 0 !important; padding: 1px 3px !important; font-size: 10px !important; font-weight: 600 !important; }
+            .main-content { padding: 5px 14px 10px 14px !important; }
+            .eval-section { margin-bottom: 4.5px !important; }
+            .section-header { padding: 2.5px 10px !important; }
+            .section-header h2 { font-size: 10px !important; }
+            .section-weight { font-size: 9px !important; padding: 1px 6px !important; }
+            th { padding: 2px 4px !important; font-size: 8px !important; }
+            td { padding: 1.2px 4px !important; font-size: 9.2px !important; line-height: 1.12 !important; }
+            input[type="radio"] { width: 10.5px !important; height: 10.5px !important; }
+            .bottom-grid { margin-top: 5px !important; gap: 10px !important; }
+            .chart-box { padding: 4px 8px !important; }
+            .chart-wrapper { height: 74px !important; }
+            .summary-box { padding: 5px 10px !important; }
+            .summary-line { padding: 1.5px 0 !important; font-size: 9.2px !important; }
+            .summary-line.total { font-size: 11.5px !important; padding-top: 2px !important; }
+            .status-badge { font-size: 8.8px !important; padding: 2px !important; margin-top: 3px !important; }
+            .signatures { margin-top: 34px !important; }
+            .sig-line { font-size: 9.5px !important; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- BARRA DE HERRAMIENTAS Y BUSCADOR LOCAL (NO SE IMPRIME) -->
+<div class="admin-bar">
+    <div class="search-box">
+        <input type="text" id="searchInput" placeholder="Buscar empleado guardado..." onkeyup="filtrarEvaluaciones()">
+        <select id="savedRecordsSelect" onchange="cargarEvaluacionSeleccionada()">
+            <option value="">-- Guardadas (0) --</option>
+        </select>
+    </div>
+    <div class="toolbar-buttons">
+        <button type="button" class="btn btn-gold" onclick="guardarEvaluacionLocal()">Guardar Local</button>
+        <button type="button" class="btn btn-light" id="btnToggleEdit" onclick="toggleModoEdicion()">Editar Formulario</button>
+        <button type="button" class="btn btn-light" onclick="nuevaEvaluacion()">Nuevo</button>
+        <button type="button" class="btn btn-danger" onclick="eliminarEvaluacionActual()">Eliminar</button>
+        <button type="button" class="btn btn-pdf" onclick="descargarPDF()">Descargar PDF</button>
+        <button type="button" class="btn btn-gold" onclick="window.print()">Imprimir</button>
+    </div>
+</div>
+
+<!-- HOJA DE EVALUACIÓN -->
+<div class="sheet" id="evalSheet">
+    <header>
+        <div class="brand-title">
+            <p>Welchez Café • Control de Personal</p>
+            <h1>Evaluación de Desempeño Laboral</h1>
+        </div>
+        <div class="score-badge">
+            <span>Calificación Final</span>
+            <strong id="header-total">0.0%</strong>
+        </div>
+    </header>
+
+    <div class="employee-info">
+        <div class="input-group">
+            <label for="nombre">Nombre del Evaluado</label>
+            <input type="text" id="nombre" placeholder="Nombre del colaborador">
+        </div>
+        <div class="input-group">
+            <label for="evaluador">Nombre del Evaluador</label>
+            <input type="text" id="evaluador" placeholder="Jefe / Supervisor">
+        </div>
+        <div class="input-group">
+            <label for="area">Área / Puesto</label>
+            <input type="text" id="area" placeholder="Ej. Bodega / Barra">
+        </div>
+        <div class="input-group">
+            <label for="periodo">Período Evaluado</label>
+            <input type="text" id="periodo" placeholder="Ej. Oct - Dic 2026">
+        </div>
+        <div class="input-group">
+            <label for="fecha">Fecha</label>
+            <input type="date" id="fecha">
+        </div>
+    </div>
+
+    <div class="main-content">
+        
+        <!-- SECCIÓN 1: DESEMPEÑO LABORAL (45%) -->
+        <div class="eval-section">
+            <div class="section-header">
+                <h2>1. DESEMPEÑO LABORAL</h2>
+                <div class="section-header-right">
+                    <button type="button" class="btn-add-row" onclick="agregarCriterio('sec1')">+ Agregar Criterio</button>
+                    <span class="section-weight" id="badge-sec1">0.0 / 45%</span>
+                </div>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Criterio a Evaluar</th>
+                        <th>Máx</th>
+                        <th>Pts</th>
+                        <th>Malo<sub>(0)</sub></th>
+                        <th>Regular<sub>(2.5)</sub></th>
+                        <th>Bueno<sub>(3.5)</sub></th>
+                        <th>Muy Bueno<sub>(4)</sub></th>
+                        <th>Excelente<sub>(5)</sub></th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-sec1"></tbody>
+            </table>
+        </div>
+
+        <!-- SECCIÓN 2: FACTOR DE ACTITUD (30%) -->
+        <div class="eval-section">
+            <div class="section-header">
+                <h2>2. FACTOR DE ACTITUD</h2>
+                <div class="section-header-right">
+                    <button type="button" class="btn-add-row" onclick="agregarCriterio('sec2')">+ Agregar Criterio</button>
+                    <span class="section-weight" id="badge-sec2">0.0 / 30%</span>
+                </div>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Criterio a Evaluar</th>
+                        <th>Máx</th>
+                        <th>Pts</th>
+                        <th>Malo<sub>(0)</sub></th>
+                        <th>Regular<sub>(1)</sub></th>
+                        <th>Bueno<sub>(2)</sub></th>
+                        <th>Muy Bueno<sub>(2.5)</sub></th>
+                        <th>Excelente<sub>(3)</sub></th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-sec2"></tbody>
+            </table>
+        </div>
+
+        <!-- SECCIÓN 3: HABILIDADES (25%) -->
+        <div class="eval-section">
+            <div class="section-header">
+                <h2>3. HABILIDADES</h2>
+                <div class="section-header-right">
+                    <button type="button" class="btn-add-row" onclick="agregarCriterio('sec3')">+ Agregar Criterio</button>
+                    <span class="section-weight" id="badge-sec3">0.0 / 25%</span>
+                </div>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Criterio a Evaluar</th>
+                        <th>Máx</th>
+                        <th>Pts</th>
+                        <th>Malo<sub>(0)</sub></th>
+                        <th>Regular<sub>(1)</sub></th>
+                        <th>Bueno<sub>(1.5)</sub></th>
+                        <th>Muy Bueno<sub>(2)</sub></th>
+                        <th>Excelente<sub>(2.5)</sub></th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-sec3"></tbody>
+            </table>
+        </div>
+
+        <!-- GRÁFICA HORIZONTAL Y RESUMEN -->
+        <div class="bottom-grid">
+            <div class="chart-box">
+                <h3>Gráfica Horizontal de Rendimiento por Área (%)</h3>
+                <div class="chart-wrapper">
+                    <canvas id="evalChart"></canvas>
+                </div>
+            </div>
+
+            <div class="summary-box">
+                <div>
+                    <div class="summary-line">
+                        <span>Desempeño Laboral (45%)</span>
+                        <strong id="res-sec1">0.0%</strong>
+                    </div>
+                    <div class="summary-line">
+                        <span>Factor de Actitud (30%)</span>
+                        <strong id="res-sec2">0.0%</strong>
+                    </div>
+                    <div class="summary-line">
+                        <span>Habilidades (25%)</span>
+                        <strong id="res-sec3">0.0%</strong>
+                    </div>
+                    <div class="summary-line total">
+                        <span>TOTAL GENERAL</span>
+                        <span id="res-total">0.0 / 100%</span>
+                    </div>
+                </div>
+                <div class="status-badge" id="eval-status">Pendiente de evaluar</div>
+            </div>
+        </div>
+
+        <!-- FIRMAS PARA HOJA IMPRESA CON ESPACIO AMPLIADO -->
+        <div class="signatures">
+            <div class="sig-line">Firma del Evaluador</div>
+            <div class="sig-line">Firma del Colaborador Evaluado</div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+    const STORAGE_KEY_RECORDS = 'welchez_evaluaciones_v2';
+    const STORAGE_KEY_TEMPLATE = 'welchez_plantilla_criterios_v2';
+
+    let currentRecordId = null;
+    let editMode = false;
+
+    const defaultSecciones = {
+        sec1: {
+            pesoTotal: 45,
+            escalas: [0, 2.5, 3.5, 4, 5],
+            items: [
+                "Responsabilidad",
+                "Actitud al trabajo",
+                "Productividad",
+                "Orden en trabajo",
+                "Planificación",
+                "Comprensión de área",
+                "Puntualidad",
+                "Uso de teléfono / celular",
+                "Presentación"
+            ]
+        },
+        sec2: {
+            pesoTotal: 30,
+            escalas: [0, 1, 2, 2.5, 3],
+            items: [
+                "Actitud hacia y pertenencia a la empresa",
+                "Actitud hacia superiores",
+                "Actitud hacia compañeros",
+                "Actitud hacia el cliente",
+                "Trabajo en equipo",
+                "Capacidad de aceptar críticas",
+                "Capacidad para generar sugerencias constructivas",
+                "Estado de ánimo",
+                "Disciplina",
+                "Seguir jerarquía / normas"
+            ]
+        },
+        sec3: {
+            pesoTotal: 25,
+            escalas: [0, 1, 1.5, 2, 2.5],
+            items: [
+                "Creatividad",
+                "Adaptación",
+                "Respuesta bajo presión",
+                "Capacidad de manejar múltiples áreas",
+                "Capacidad de liderazgo",
+                "Carisma",
+                "Gestión de tiempo",
+                "Proactivo",
+                "Diligencia",
+                "Hospitalidad"
+            ]
+        }
+    };
+
+    let secciones = JSON.parse(localStorage.getItem(STORAGE_KEY_TEMPLATE)) || JSON.parse(JSON.stringify(defaultSecciones));
+
+    document.getElementById('fecha').valueAsDate = new Date();
+
+    // Inicializar Chart.js en HORIZONTAL con las 3 etiquetas visibles completas
+    const ctx = document.getElementById('evalChart').getContext('2d');
+    const evalChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: [
+                'Desempeño Laboral (45%)',
+                'Factor de Actitud (30%)',
+                'Habilidades (25%)'
+            ],
+            datasets: [
+                {
+                    label: 'Obtenido (%)',
+                    data: [0, 0, 0],
+                    backgroundColor: '#2C1A12',
+                    borderRadius: 3,
+                    barPercentage: 0.78
+                },
+                {
+                    label: 'Meta Máx (%)',
+                    data: [45, 30, 25],
+                    backgroundColor: '#DFD3C3',
+                    borderRadius: 3,
+                    barPercentage: 0.78
+                }
+            ]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            scales: {
+                x: {
+                    beginAtZero: true,
+                    max: 50,
+                    ticks: { font: { size: 8.5 } },
+                    grid: { color: '#EFE8DF' }
+                },
+                y: {
+                    ticks: {
+                        autoSkip: false,
+                        font: { size: 9, weight: '600' },
+                        color: '#2C1A12'
+                    },
+                    grid: { display: false }
+                }
+            },
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                    labels: { boxWidth: 9, padding: 5, font: { size: 8.5 } }
+                }
+            }
+        }
+    });
+
+    function renderAllTables(savedAnswers = {}) {
+        ['sec1', 'sec2', 'sec3'].forEach(secKey => {
+            const tbody = document.getElementById(`tbody-${secKey}`);
+            tbody.innerHTML = '';
+            const data = secciones[secKey];
+            const maxItemVal = (data.pesoTotal / data.items.length);
+
+            data.items.forEach((item, index) => {
+                const tr = document.createElement('tr');
+                const radioName = `${secKey}_item_${index}`;
+                const savedVal = savedAnswers[radioName];
+
+                let radiosHTML = data.escalas.map((escalaVal) => {
+                    const factor = escalaVal / data.escalas[data.escalas.length - 1];
+                    const puntoReal = parseFloat((maxItemVal * factor).toFixed(2));
+                    const isChecked = (savedVal !== undefined && Math.abs(parseFloat(savedVal) - puntoReal) < 0.05) ? 'checked' : '';
+                    
+                    return `
+                        <td onclick="selectRadio(this)" style="cursor:pointer;">
+                            <input type="radio" name="${radioName}" value="${puntoReal}" ${isChecked} onchange="calcularTotales()">
+                        </td>
+                    `;
+                }).join('');
+
+                tr.innerHTML = `
+                    <td>
+                        <button type="button" class="btn-del-row" onclick="eliminarCriterio('${secKey}', ${index})" title="Eliminar fila">✕</button>
+                        <span class="editable-item" contenteditable="${editMode}" onblur="actualizarTextoCriterio('${secKey}', ${index}, this.innerText)">${item}</span>
+                    </td>
+                    <td class="max-val">${maxItemVal.toFixed(1)}</td>
+                    <td class="obtained-val" id="val_${radioName}">-</td>
+                    ${radiosHTML}
+                `;
+                tbody.appendChild(tr);
+            });
+        });
+        calcularTotales();
+    }
+
+    function selectRadio(td) {
+        if (editMode) return;
+        const radio = td.querySelector('input[type="radio"]');
+        if (radio) {
+            radio.checked = true;
+            calcularTotales();
+        }
+    }
+
+    function calcularTotales() {
+        let totales = { sec1: 0, sec2: 0, sec3: 0 };
+
+        ['sec1', 'sec2', 'sec3'].forEach(secKey => {
+            secciones[secKey].items.forEach((_, index) => {
+                const radioName = `${secKey}_item_${index}`;
+                const selected = document.querySelector(`input[name="${radioName}"]:checked`);
+                const cellVal = document.getElementById(`val_${radioName}`);
+                
+                if (selected) {
+                    const val = parseFloat(selected.value);
+                    totales[secKey] += val;
+                    cellVal.textContent = val.toFixed(1);
+                } else if (cellVal) {
+                    cellVal.textContent = '-';
+                }
+            });
+        });
+
+        const totalGlobal = totales.sec1 + totales.sec2 + totales.sec3;
+
+        document.getElementById('badge-sec1').textContent = `${totales.sec1.toFixed(1)} / 45%`;
+        document.getElementById('badge-sec2').textContent = `${totales.sec2.toFixed(1)} / 30%`;
+        document.getElementById('badge-sec3').textContent = `${totales.sec3.toFixed(1)} / 25%`;
+
+        document.getElementById('res-sec1').textContent = `${totales.sec1.toFixed(1)}%`;
+        document.getElementById('res-sec2').textContent = `${totales.sec2.toFixed(1)}%`;
+        document.getElementById('res-sec3').textContent = `${totales.sec3.toFixed(1)}%`;
+
+        document.getElementById('res-total').textContent = `${totalGlobal.toFixed(1)} / 100%`;
+        document.getElementById('header-total').textContent = `${totalGlobal.toFixed(1)}%`;
+
+        const statusEl = document.getElementById('eval-status');
+        if (totalGlobal === 0) statusEl.textContent = "Pendiente de evaluar";
+        else if (totalGlobal >= 90) statusEl.textContent = "Desempeño Excelente";
+        else if (totalGlobal >= 75) statusEl.textContent = "Desempeño Muy Bueno";
+        else if (totalGlobal >= 60) statusEl.textContent = "Desempeño Regular";
+        else statusEl.textContent = "Requiere Plan de Mejora";
+
+        evalChart.data.datasets[0].data = [totales.sec1, totales.sec2, totales.sec3];
+        evalChart.update();
+    }
+
+    // DESCARGA DIRECTA EN PDF (1 PÁGINA TAMAÑO CARTA)
+    function descargarPDF() {
+        const sheet = document.getElementById('evalSheet');
+        const nombreEmpleado = document.getElementById('nombre').value.trim() || 'Colaborador';
+        const nombreArchivo = `Evaluacion_${nombreEmpleado.replace(/\s+/g, '_')}.pdf`;
+
+        sheet.classList.add('pdf-export-mode');
+        evalChart.resize();
+
+        const opciones = {
+            margin:       [0.18, 0.22, 0.18, 0.22],
+            filename:     nombreArchivo,
+            image:        { type: 'jpeg', quality: 0.98 },
+            html2canvas:  { scale: 2, useCORS: true, scrollY: 0 },
+            jsPDF:        { unit: 'in', format: 'letter', orientation: 'portrait' }
+        };
+
+        html2pdf().set(opciones).from(sheet).save().then(() => {
+            sheet.classList.remove('pdf-export-mode');
+            evalChart.resize();
+        });
+    }
+
+    function toggleModoEdicion() {
+        editMode = !editMode;
+        const sheet = document.getElementById('evalSheet');
+        const btn = document.getElementById('btnToggleEdit');
+        
+        if (editMode) {
+            sheet.classList.add('edit-mode');
+            btn.classList.add('btn-edit-active');
+            btn.textContent = 'Guardar Cambios Formulario';
+        } else {
+            sheet.classList.remove('edit-mode');
+            btn.classList.remove('btn-edit-active');
+            btn.textContent = 'Editar Formulario';
+            localStorage.setItem(STORAGE_KEY_TEMPLATE, JSON.stringify(secciones));
+        }
+        renderAllTables(obtenerRespuestasActuales());
+    }
+
+    function actualizarTextoCriterio(secKey, index, nuevoTexto) {
+        secciones[secKey].items[index] = nuevoTexto.trim();
+        localStorage.setItem(STORAGE_KEY_TEMPLATE, JSON.stringify(secciones));
+    }
+
+    function agregarCriterio(secKey) {
+        const nombre = prompt("Escribe el nombre del nuevo criterio a evaluar:");
+        if (nombre && nombre.trim() !== "") {
+            secciones[secKey].items.push(nombre.trim());
+            localStorage.setItem(STORAGE_KEY_TEMPLATE, JSON.stringify(secciones));
+            renderAllTables(obtenerRespuestasActuales());
+        }
+    }
+
+    function eliminarCriterio(secKey, index) {
+        if (secciones[secKey].items.length <= 1) {
+            alert("Debe quedar al menos un criterio en esta sección.");
+            return;
+        }
+        secciones[secKey].items.splice(index, 1);
+        localStorage.setItem(STORAGE_KEY_TEMPLATE, JSON.stringify(secciones));
+        renderAllTables(obtenerRespuestasActuales());
+    }
+
+    function obtenerRespuestasActuales() {
+        const answers = {};
+        document.querySelectorAll('input[type="radio"]:checked').forEach(radio => {
+            answers[radio.name] = radio.value;
+        });
+        return answers;
+    }
+
+    function guardarEvaluacionLocal() {
+        const nombre = document.getElementById('nombre').value.trim();
+        if (!nombre) {
+            alert("Por favor escribe el nombre del evaluado antes de guardar.");
+            document.getElementById('nombre').focus();
+            return;
+        }
+
+        const records = JSON.parse(localStorage.getItem(STORAGE_KEY_RECORDS)) || [];
+        const id = currentRecordId || Date.now().toString();
+
+        const recordData = {
+            id: id,
+            nombre: nombre,
+            evaluador: document.getElementById('evaluador').value.trim(),
+            area: document.getElementById('area').value.trim(),
+            periodo: document.getElementById('periodo').value.trim(),
+            fecha: document.getElementById('fecha').value,
+            notaFinal: document.getElementById('header-total').textContent,
+            answers: obtenerRespuestasActuales()
+        };
+
+        const existingIndex = records.findIndex(r => r.id === id);
+        if (existingIndex >= 0) {
+            records[existingIndex] = recordData;
+        } else {
+            records.push(recordData);
+        }
+
+        currentRecordId = id;
+        localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(records));
+        actualizarSelectorGuardados();
+        alert(`Evaluación de "${nombre}" guardada localmente con éxito.`);
+    }
+
+    function actualizarSelectorGuardados(filtro = "") {
+        const records = JSON.parse(localStorage.getItem(STORAGE_KEY_RECORDS)) || [];
+        const select = document.getElementById('savedRecordsSelect');
+        const filtrados = records.filter(r => r.nombre.toLowerCase().includes(filtro.toLowerCase()));
+
+        select.innerHTML = `<option value="">-- Guardadas (${filtrados.length}) --</option>`;
+        filtrados.forEach(r => {
+            const opt = document.createElement('option');
+            opt.value = r.id;
+            opt.textContent = `${r.nombre} | ${r.periodo || 'Sin período'} (${r.notaFinal})`;
+            if (r.id === currentRecordId) opt.selected = true;
+            select.appendChild(opt);
+        });
+    }
+
+    function filtrarEvaluaciones() {
+        const texto = document.getElementById('searchInput').value;
+        actualizarSelectorGuardados(texto);
+    }
+
+    function cargarEvaluacionSeleccionada() {
+        const id = document.getElementById('savedRecordsSelect').value;
+        if (!id) return;
+
+        const records = JSON.parse(localStorage.getItem(STORAGE_KEY_RECORDS)) || [];
+        const record = records.find(r => r.id === id);
+        if (!record) return;
+
+        currentRecordId = record.id;
+        document.getElementById('nombre').value = record.nombre;
+        document.getElementById('evaluador').value = record.evaluador || '';
+        document.getElementById('area').value = record.area;
+        document.getElementById('periodo').value = record.periodo || '';
+        document.getElementById('fecha').value = record.fecha;
+
+        renderAllTables(record.answers);
+    }
+
+    function nuevaEvaluacion() {
+        currentRecordId = null;
+        document.getElementById('nombre').value = '';
+        document.getElementById('evaluador').value = '';
+        document.getElementById('area').value = '';
+        document.getElementById('periodo').value = '';
+        document.getElementById('fecha').valueAsDate = new Date();
+        document.getElementById('savedRecordsSelect').value = '';
+        renderAllTables({});
+    }
+
+    function eliminarEvaluacionActual() {
+        if (!currentRecordId) {
+            alert("No hay ninguna evaluación guardada seleccionada para eliminar.");
+            return;
+        }
+        if (!confirm("¿Seguro que deseas eliminar esta evaluación guardada?")) return;
+
+        let records = JSON.parse(localStorage.getItem(STORAGE_KEY_RECORDS)) || [];
+        records = records.filter(r => r.id !== currentRecordId);
+        localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(records));
+        
+        nuevaEvaluacion();
+        actualizarSelectorGuardados();
+    }
+
+    renderAllTables();
+    actualizarSelectorGuardados();
+</script>
+
+</body>
+</html>
