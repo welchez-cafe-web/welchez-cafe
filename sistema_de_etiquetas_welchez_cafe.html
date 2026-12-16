@@ -1,0 +1,1229 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistema de Etiquetas Térmicas - Welchez Café</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- JsBarcode para códigos de barras Code128 -->
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <!-- Google Fonts: Inter, Oswald (para tipografía condensada de etiqueta) y Great Vibes (caligrafía logo) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Inter:wght@400;500;600;700;800&family=Oswald:wght@600;700&display=swap" rel="stylesheet">
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f4f1ea;
+      color: #1f2937;
+    }
+
+    /* Tipografía fiel a la etiqueta térmica de muestra */
+    .label-font-condensed {
+      font-family: 'Oswald', 'Arial Narrow', sans-serif;
+    }
+    .label-font-script {
+      font-family: 'Great Vibes', cursive;
+    }
+
+    /* Contenedor exacto de la etiqueta física: 50mm ancho x 40mm alto */
+    .thermal-label {
+      width: 50mm;
+      height: 40mm;
+      background: #ffffff;
+      color: #000000;
+      box-sizing: border-box;
+      padding: 2mm 2.3mm 1.8mm 2.3mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      position: relative;
+      user-select: none;
+    }
+
+    /* Vista previa escalada en pantalla para fácil lectura */
+    .preview-wrapper {
+      transform: scale(2.15);
+      transform-origin: center center;
+      border-radius: 3.5mm;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.08);
+    }
+
+    @media (max-width: 640px) {
+      .preview-wrapper {
+        transform: scale(1.65);
+      }
+    }
+
+    /* Área oculta en pantalla que contiene las N copias para imprimir */
+    #print-area {
+      display: none;
+    }
+
+    /* Estilos exclusivos para impresión térmica 50mm x 40mm */
+    @media print {
+      @page {
+        size: 50mm 40mm;
+        margin: 0;
+      }
+
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 50mm !important;
+        background: #ffffff !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      /* Ocultar toda la interfaz web */
+      #app-ui, #toast-container, #confirm-modal {
+        display: none !important;
+      }
+
+      /* Mostrar únicamente las viñetas a imprimir */
+      #print-area {
+        display: block !important;
+        width: 50mm;
+        margin: 0;
+        padding: 0;
+      }
+
+      .print-label-page {
+        width: 50mm;
+        height: 40mm;
+        page-break-after: always;
+        break-after: page;
+        page-break-inside: avoid;
+        break-inside: avoid;
+        overflow: hidden;
+        margin: 0;
+        padding: 0;
+      }
+
+      .print-label-page:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ==================== INTERFAZ WEB PRINCIPAL ==================== -->
+  <div id="app-ui" class="flex-1 flex flex-col">
+    <!-- Barra Superior -->
+    <header class="bg-[#2c1e16] text-white shadow-md sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-amber-600/20 border border-amber-400/40 flex items-center justify-center text-amber-300 font-bold text-xl">
+            W
+          </div>
+          <div>
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-amber-50">Welchez Café — Etiquetado Térmico</h1>
+            <p class="text-xs text-amber-200/80">Formato 50 mm × 40 mm • Gestión e Impresión de Viñetas</p>
+          </div>
+        </div>
+
+        <!-- Navegación por pestañas -->
+        <nav class="flex bg-[#1e140e] p-1 rounded-xl border border-amber-900/50">
+          <button id="tab-btn-print" onclick="switchTab('print')"
+            class="px-4 py-2 rounded-lg text-sm font-semibold transition-all bg-amber-600 text-white shadow">
+            🖨️ Imprimir Etiquetas
+          </button>
+          <button id="tab-btn-db" onclick="switchTab('db')"
+            class="px-4 py-2 rounded-lg text-sm font-semibold transition-all text-amber-100/80 hover:text-white">
+            📦 Base de Productos (<span id="total-products-badge">89</span>)
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Contenedor Principal -->
+    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1">
+
+      <!-- ==================== PESTAÑA 1: IMPRESIÓN DE ETIQUETAS ==================== -->
+      <section id="section-print" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Panel Izquierdo: Formulario de Configuración de Etiqueta -->
+        <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-stone-200 p-5 sm:p-6 space-y-5">
+          <div class="border-b border-stone-100 pb-3 flex items-center justify-between">
+            <div>
+              <h2 class="text-lg font-bold text-stone-800">Configurar Etiqueta de Producto</h2>
+              <p class="text-xs text-stone-500">Busca por código o nombre para cargar automáticamente los datos del producto.</p>
+            </div>
+            <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">50mm × 40mm</span>
+          </div>
+
+          <!-- Buscador Inteligente con Autocompletado -->
+          <div class="relative">
+            <label for="quick-search" class="block text-sm font-semibold text-stone-700 mb-1">
+              🔍 Buscar Producto (por Código o Nombre)
+            </label>
+            <div class="relative">
+              <input type="text" id="quick-search" autocomplete="off"
+                placeholder="Ej. 32445 o AYOTE EN MIEL o SALSA RANCH..."
+                class="w-full rounded-xl border border-stone-300 px-4 py-3 text-sm font-medium focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none transition" />
+              <button type="button" onclick="clearSearchInput()" title="Limpiar búsqueda"
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 text-sm font-bold px-2 py-1">
+                ✕
+              </button>
+            </div>
+            <!-- Lista desplegable de coincidencias -->
+            <div id="search-dropdown"
+              class="hidden absolute z-20 w-full mt-1 bg-white border border-stone-200 rounded-xl shadow-xl max-h-64 overflow-y-auto divide-y divide-stone-100">
+            </div>
+          </div>
+
+          <!-- Datos Cargados del Producto (Código, Nombre, U/M) -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-stone-50 p-4 rounded-xl border border-stone-200/80">
+            <div class="sm:col-span-3">
+              <label for="lbl-code" class="block text-xs font-bold uppercase text-stone-500 mb-1">Código</label>
+              <input type="text" id="lbl-code" value="32445"
+                class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-bold text-stone-900 focus:ring-2 focus:ring-amber-500 outline-none" />
+            </div>
+            <div class="sm:col-span-6">
+              <label for="lbl-name" class="block text-xs font-bold uppercase text-stone-500 mb-1">Nombre del Producto</label>
+              <input type="text" id="lbl-name" value="AYOTE EN MIEL"
+                class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-bold text-stone-900 uppercase focus:ring-2 focus:ring-amber-500 outline-none" />
+            </div>
+            <div class="sm:col-span-3">
+              <label for="lbl-unit" class="block text-xs font-bold uppercase text-stone-500 mb-1">Unidad (U/M)</label>
+              <select id="lbl-unit"
+                class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-bold text-stone-900 focus:ring-2 focus:ring-amber-500 outline-none">
+                <option value="LBS" selected>LBS</option>
+                <option value="UND">UND</option>
+                <option value="BOLSA">BOLSA</option>
+                <option value="BANDEJA">BANDEJA</option>
+                <option value="KG">KG</option>
+                <option value="OZ">OZ</option>
+                <option value="LT">LT</option>
+                <option value="CJ">CJ</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Fechas: Elaboración, Días de Vencimiento y Fecha Calculada -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+            <div class="sm:col-span-4">
+              <label for="lbl-elab-date" class="block text-xs font-bold uppercase text-stone-600 mb-1">
+                Fecha Elaboración
+              </label>
+              <input type="date" id="lbl-elab-date"
+                class="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm font-semibold text-stone-800 focus:ring-2 focus:ring-amber-500 outline-none" />
+            </div>
+
+            <div class="sm:col-span-4">
+              <label for="lbl-exp-days" class="block text-xs font-bold uppercase text-stone-600 mb-1">
+                Días de Vencimiento
+              </label>
+              <input type="number" id="lbl-exp-days" min="0" max="3650" value="0"
+                class="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm font-bold text-stone-800 focus:ring-2 focus:ring-amber-500 outline-none" />
+              <!-- Botones rápidos de días -->
+              <div class="flex flex-wrap gap-1 mt-1.5">
+                <button type="button" onclick="setExpDays(0)" class="text-[11px] px-2 py-0.5 rounded bg-stone-200 hover:bg-amber-200 font-semibold">0d</button>
+                <button type="button" onclick="setExpDays(3)" class="text-[11px] px-2 py-0.5 rounded bg-stone-200 hover:bg-amber-200 font-semibold">3d</button>
+                <button type="button" onclick="setExpDays(5)" class="text-[11px] px-2 py-0.5 rounded bg-stone-200 hover:bg-amber-200 font-semibold">5d</button>
+                <button type="button" onclick="setExpDays(7)" class="text-[11px] px-2 py-0.5 rounded bg-stone-200 hover:bg-amber-200 font-semibold">7d</button>
+                <button type="button" onclick="setExpDays(15)" class="text-[11px] px-2 py-0.5 rounded bg-stone-200 hover:bg-amber-200 font-semibold">15d</button>
+                <button type="button" onclick="setExpDays(30)" class="text-[11px] px-2 py-0.5 rounded bg-stone-200 hover:bg-amber-200 font-semibold">30d</button>
+              </div>
+            </div>
+
+            <div class="sm:col-span-4">
+              <label class="block text-xs font-bold uppercase text-stone-600 mb-1">
+                Fecha Vencimiento (Auto)
+              </label>
+              <div id="lbl-exp-date-display"
+                class="w-full rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-extrabold text-amber-900 flex items-center justify-between">
+                <span>16/12/2026</span>
+                <span class="text-xs font-normal text-amber-700">Calculada</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Cantidad de Producto y Cantidad de Viñetas -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            <div>
+              <label for="lbl-qty" class="block text-xs font-bold uppercase text-stone-600 mb-1">
+                Cantidad / Peso del Producto (<span id="qty-unit-hint">LBS</span>)
+              </label>
+              <input type="text" id="lbl-qty" value="52.4" placeholder="Ej. 52.4 o 10"
+                class="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-base font-bold text-stone-900 focus:ring-2 focus:ring-amber-500 outline-none" />
+            </div>
+
+            <div>
+              <label for="lbl-copies" class="block text-xs font-bold uppercase text-stone-600 mb-1">
+                Cantidad de Viñetas a Imprimir
+              </label>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="changeCopies(-1)"
+                  class="w-11 h-11 rounded-xl bg-stone-200 hover:bg-stone-300 font-bold text-lg text-stone-800 transition">−</button>
+                <input type="number" id="lbl-copies" min="1" max="500" value="1"
+                  class="flex-1 text-center rounded-xl border border-stone-300 px-3 py-2.5 text-base font-extrabold text-stone-900 focus:ring-2 focus:ring-amber-500 outline-none" />
+                <button type="button" onclick="changeCopies(1)"
+                  class="w-11 h-11 rounded-xl bg-stone-200 hover:bg-stone-300 font-bold text-lg text-stone-800 transition">+</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Botón Principal de Impresión -->
+          <div class="pt-3 border-t border-stone-100 flex flex-col sm:flex-row gap-3">
+            <button type="button" onclick="printLabels()"
+              class="flex-1 bg-[#2c1e16] hover:bg-[#3f2c20] active:scale-[0.99] text-white font-bold py-3.5 px-6 rounded-xl shadow-lg flex items-center justify-center gap-2.5 text-base transition cursor-pointer">
+              <span>🖨️</span>
+              <span>Imprimir <span id="btn-copies-text">1 Viñeta</span></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Panel Derecho: Vista Previa en Vivo de la Etiqueta -->
+        <div class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-stone-200 p-5 sm:p-6 flex flex-col items-center">
+          <div class="w-full flex items-center justify-between border-b border-stone-100 pb-3 mb-4">
+            <div>
+              <h2 class="text-base font-bold text-stone-800">Vista Previa de Etiqueta</h2>
+              <p class="text-xs text-stone-500">Tamaño real de impresión: 50 mm × 40 mm</p>
+            </div>
+            <label class="text-xs font-semibold text-amber-700 hover:text-amber-900 cursor-pointer underline">
+              <input type="file" id="custom-logo-input" accept="image/*" class="hidden" onchange="handleLogoUpload(event)" />
+              Cambiar Logo
+            </label>
+          </div>
+
+          <!-- Lienzo centrado donde se escala la etiqueta -->
+          <div class="w-full h-[270px] sm:h-[310px] bg-stone-200/70 rounded-2xl border border-dashed border-stone-300 flex items-center justify-center overflow-hidden">
+            <div id="live-preview-mount" class="preview-wrapper">
+              <!-- Aquí se renderiza dinámicamente la etiqueta -->
+            </div>
+          </div>
+
+          <div class="w-full mt-4 flex items-center justify-between text-xs text-stone-500">
+            <div class="flex items-center gap-2">
+              <span>Zoom vista previa:</span>
+              <button type="button" onclick="setPreviewZoom(1)" class="px-2 py-0.5 rounded bg-stone-200 hover:bg-amber-200 text-stone-800 font-semibold">100% Real</button>
+              <button type="button" onclick="setPreviewZoom(2.15)" class="px-2 py-0.5 rounded bg-stone-200 hover:bg-amber-200 text-stone-800 font-semibold">215%</button>
+            </div>
+            <button type="button" id="reset-logo-btn" onclick="resetCustomLogo()" class="hidden text-red-600 hover:underline font-medium">
+              Restaurar Logo Welchez
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PESTAÑA 2: BASE DE DATOS DE PRODUCTOS ==================== -->
+      <section id="section-db" class="hidden space-y-6">
+        <!-- Formulario Agregar / Editar Producto -->
+        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3 mb-4">
+            <div>
+              <h2 id="form-db-title" class="text-lg font-bold text-stone-800">Agregar Nuevo Producto</h2>
+              <p class="text-xs text-stone-500">Guarda, edita o elimina productos en la base de datos local.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="exportDatabase()"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 transition">
+                ⬇️ Exportar JSON
+              </button>
+              <label class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 transition cursor-pointer">
+                ⬆️ Importar JSON
+                <input type="file" accept=".json" class="hidden" onchange="importDatabase(event)" />
+              </label>
+              <button type="button" onclick="confirmRestoreDefaultDB()"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 transition">
+                🔄 Restaurar Lista Welchez
+              </button>
+            </div>
+          </div>
+
+          <form id="product-form" onsubmit="saveProduct(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
+            <input type="hidden" id="edit-original-code" value="" />
+
+            <div class="sm:col-span-3">
+              <label for="db-code" class="block text-xs font-bold uppercase text-stone-600 mb-1">Código de Producto *</label>
+              <input type="text" id="db-code" required placeholder="Ej. 32445"
+                class="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm font-bold text-stone-900 focus:ring-2 focus:ring-amber-500 outline-none" />
+            </div>
+
+            <div class="sm:col-span-5">
+              <label for="db-name" class="block text-xs font-bold uppercase text-stone-600 mb-1">Nombre del Producto *</label>
+              <input type="text" id="db-name" required placeholder="Ej. AYOTE EN MIEL"
+                class="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm font-bold text-stone-900 uppercase focus:ring-2 focus:ring-amber-500 outline-none" />
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="db-unit" class="block text-xs font-bold uppercase text-stone-600 mb-1">Unidad (U/M) *</label>
+              <select id="db-unit" required
+                class="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm font-bold text-stone-900 focus:ring-2 focus:ring-amber-500 outline-none">
+                <option value="LBS">LBS</option>
+                <option value="UND">UND</option>
+                <option value="BOLSA">BOLSA</option>
+                <option value="BANDEJA">BANDEJA</option>
+                <option value="KG">KG</option>
+                <option value="OZ">OZ</option>
+                <option value="LT">LT</option>
+                <option value="CJ">CJ</option>
+              </select>
+            </div>
+
+            <div class="sm:col-span-2 flex gap-2">
+              <button type="submit" id="btn-save-product"
+                class="flex-1 bg-amber-600 hover:bg-amber-700 text-white font-bold py-2.5 px-4 rounded-xl text-sm shadow transition cursor-pointer">
+                Guardar
+              </button>
+              <button type="button" id="btn-cancel-edit" onclick="resetProductForm()"
+                class="hidden bg-stone-200 hover:bg-stone-300 text-stone-700 font-bold py-2.5 px-3 rounded-xl text-sm transition cursor-pointer">
+                ✕
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Tabla de Productos Registrados -->
+        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-stone-50/60">
+            <div class="flex flex-1 flex-wrap items-center gap-2 max-w-2xl">
+              <div class="relative flex-1 min-w-[200px]">
+                <input type="text" id="db-filter-input" oninput="renderProductsTable()"
+                  placeholder="Filtrar por código o nombre de producto..."
+                  class="w-full rounded-xl border border-stone-300 bg-white pl-9 pr-4 py-2 text-sm focus:ring-2 focus:ring-amber-500 outline-none" />
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-sm">🔍</span>
+              </div>
+              <select id="db-unit-filter" onchange="renderProductsTable()"
+                class="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700 focus:ring-2 focus:ring-amber-500 outline-none">
+                <option value="">Todas las U/M</option>
+                <option value="LBS">LBS</option>
+                <option value="UND">UND</option>
+                <option value="BOLSA">BOLSA</option>
+                <option value="BANDEJA">BANDEJA</option>
+              </select>
+            </div>
+            <div class="text-xs font-semibold text-stone-500">
+              Mostrando <span id="filtered-count" class="text-stone-900 font-bold">89</span> productos
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-[#1b4f72] text-white text-xs uppercase tracking-wider">
+                  <th class="py-3 px-4 font-bold w-32">Código</th>
+                  <th class="py-3 px-4 font-bold">Producto</th>
+                  <th class="py-3 px-4 font-bold w-28 text-center">U/M</th>
+                  <th class="py-3 px-4 font-bold w-56 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="products-table-body" class="divide-y divide-stone-200 text-sm">
+                <!-- Filas generadas dinámicamente -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ==================== ÁREA DE IMPRESIÓN OCULTA ==================== -->
+  <div id="print-area"></div>
+
+  <!-- ==================== MODAL DE CONFIRMACIÓN PERSONALIZADO ==================== -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+      <h3 id="confirm-title" class="text-lg font-bold text-stone-900">Confirmar Acción</h3>
+      <p id="confirm-message" class="text-sm text-stone-600">¿Estás seguro?</p>
+      <div class="flex justify-end gap-3 pt-2">
+        <button type="button" onclick="closeConfirmModal()"
+          class="px-4 py-2 rounded-xl text-sm font-semibold bg-stone-100 hover:bg-stone-200 text-stone-700">
+          Cancelar
+        </button>
+        <button type="button" id="confirm-accept-btn"
+          class="px-4 py-2 rounded-xl text-sm font-semibold bg-red-600 hover:bg-red-700 text-white shadow">
+          Confirmar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== NOTIFICACIONES TOAST ==================== -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== LÓGICA JAVASCRIPT ==================== -->
+  <script>
+    // 1. BASE DE DATOS INICIAL DE WELCHEZ CAFÉ (89 PRODUCTOS EXACTOS: 51 PREVIOS + 38 NUEVOS)
+    const DEFAULT_PRODUCTS = [
+      { code: "32445", name: "AYOTE EN MIEL", unit: "LBS" },
+      { code: "20815", name: "POLLO P/CHILAQUILES EN PORCIONES CP", unit: "LBS" },
+      { code: "20806", name: "PROSHUTTO EN PORCIONES CP", unit: "LBS" },
+      { code: "20770", name: "ADEREZO AGUACATE", unit: "LBS" },
+      { code: "20768", name: "ADEREZO BERRY VERDE", unit: "LBS" },
+      { code: "20767", name: "ADEREZO BLUES", unit: "LBS" },
+      { code: "20816", name: "ADEREZO CHIPOTLE CP", unit: "LBS" },
+      { code: "20771", name: "ADEREZO GUACAMAYA", unit: "LBS" },
+      { code: "20769", name: "ADEREZO TAHINI", unit: "LBS" },
+      { code: "31081", name: "ARROZ INTEGRAL CON CHIPILIN CP", unit: "LBS" },
+      { code: "31049", name: "ARROZ SALVAJE", unit: "LBS" },
+      { code: "20812", name: "BERENJENA RALLADA CP", unit: "LBS" },
+      { code: "31012", name: "CERDITO COPANECO", unit: "LBS" },
+      { code: "20811", name: "CHIMICHURRI CP", unit: "LBS" },
+      { code: "20763", name: "CHORIZO COPANECO", unit: "LBS" },
+      { code: "30932", name: "CREMA DE ZANAHORIA CP", unit: "LBS" },
+      { code: "20803", name: "ENCEBOLLADA CP", unit: "LBS" },
+      { code: "31005", name: "ENCURTIDO DE PAPAYA", unit: "LBS" },
+      { code: "20808", name: "ESCABECHE CP", unit: "LBS" },
+      { code: "20817", name: "FILETE DE RES EN PORCIONES CP", unit: "LBS" },
+      { code: "20796", name: "FRIJOLES PREPARADOS CP", unit: "LBS" },
+      { code: "31058", name: "GRANOLA NATURAL/16 ONZAS CP", unit: "LBS" },
+      { code: "31025", name: "GRAVY PARA PAVO", unit: "LBS" },
+      { code: "20813", name: "HONEY MUSTARD CP", unit: "LBS" },
+      { code: "20801", name: "JAMON DE PAVO AHUMADO PORCIONADO CP", unit: "LBS" },
+      { code: "20802", name: "JAMON VIRGINIA AHUMADO PORCIONADO CP", unit: "LBS" },
+      { code: "20814", name: "LOROCO EN PORCIONES CP", unit: "LBS" },
+      { code: "20809", name: "MALANGA EN BOLSA CP", unit: "BOLSA" },
+      { code: "20775", name: "PASTA SEÑOR DE LOS QUESOS CP", unit: "LBS" },
+      { code: "20804", name: "PESTO CP", unit: "LBS" },
+      { code: "20860", name: "PUDDING CHIA", unit: "UND" },
+      { code: "20800", name: "QUESO CHEDDAR PORCIONADO CP", unit: "LBS" },
+      { code: "20797", name: "QUESO GOUDA PORCIONADO CP", unit: "LBS" },
+      { code: "20798", name: "QUESO MOZZARELLA PORCIONADO CP", unit: "LBS" },
+      { code: "20799", name: "QUESO SUIZO PORCIONADO CP", unit: "LBS" },
+      { code: "31080", name: "QUINOA CP", unit: "LBS" },
+      { code: "31013", name: "RELLENO DE PAVO", unit: "LBS" },
+      { code: "20776", name: "SALSA BUFALO", unit: "LBS" },
+      { code: "20810", name: "SALSA JADE CP", unit: "LBS" },
+      { code: "20762", name: "SALSA MARINITA", unit: "LBS" },
+      { code: "31024", name: "SALSA PARA CERDITO", unit: "LBS" },
+      { code: "140", name: "SALSA RANCH", unit: "LBS" },
+      { code: "20764", name: "SALSA RANCHERA", unit: "LBS" },
+      { code: "20772", name: "SOPA CAMPESINA", unit: "LBS" },
+      { code: "20774", name: "SOPA DE CEBOLLA CHIPILIN", unit: "LBS" },
+      { code: "20773", name: "SOPA TOMATIFICANTE", unit: "LBS" },
+      { code: "30979", name: "SYRUP DE JAMAICA CP", unit: "LBS" },
+      { code: "30937", name: "TAMALES CP", unit: "UND" },
+      { code: "20807", name: "TOMATE ASADO CP", unit: "LBS" },
+      { code: "10632", name: "TORTILLA PARA CHILAQUIL", unit: "UND" },
+      { code: "30952", name: "YOGURT CASERO CP", unit: "UND" },
+      // 38 nuevos productos de panadería, galletas y repostería
+      { code: "20856", name: "GALLETA CHOCOCHIPS CP", unit: "UND" },
+      { code: "20846", name: "GALLETA DE AVENA CP", unit: "UND" },
+      { code: "20847", name: "GALLETA DE JENGIBRE CP", unit: "UND" },
+      { code: "31020", name: "GALLETA DE MANI Y CHOCOLATE CP", unit: "UND" },
+      { code: "31034", name: "MINI CROISSANT CP", unit: "UND" },
+      { code: "30954", name: "MINI GALLETA AVENA", unit: "UND" },
+      { code: "30947", name: "MINI GALLETA CHOCO CHIPS", unit: "UND" },
+      { code: "31077", name: "MINI GALLETA DE JENGIBRE CP", unit: "UND" },
+      { code: "30966", name: "MINI GALLETA MATCHA", unit: "UND" },
+      { code: "30967", name: "MINI PAN PARMESANO CP", unit: "UND" },
+      { code: "30935", name: "MINI SEMITAS", unit: "UND" },
+      { code: "20849", name: "PAN BLANCO CP", unit: "UND" },
+      { code: "20848", name: "PAN BRIOCHE CP", unit: "UND" },
+      { code: "30942", name: "PAN BRIOCHE/TIPO MOLDE PEQUEÑO", unit: "UND" },
+      { code: "31087", name: "PAN BRIOCHE/TIPO MOLDE GRANDE", unit: "UND" },
+      { code: "20851", name: "PAN CAPRICHO CP", unit: "UND" },
+      { code: "31075", name: "PAN CIABATTA CP", unit: "UND" },
+      { code: "20855", name: "PAN CROISSANT CP", unit: "UND" },
+      { code: "30961", name: "PAN CUBO", unit: "UND" },
+      { code: "20844", name: "PAN DE MUERTO CP", unit: "UND" },
+      { code: "20852", name: "PAN INTEGRAL CP", unit: "UND" },
+      { code: "20777", name: "PAN MASA MADRE CP", unit: "UND" },
+      { code: "30960", name: "PAN MINI INTEGRAL", unit: "UND" },
+      { code: "20853", name: "PAN MOLDE CP", unit: "UND" },
+      { code: "20850", name: "PAN PARMESANO CP", unit: "UND" },
+      { code: "31048", name: "ROLES DE CANELA CP", unit: "UND" },
+      { code: "31052", name: "ROSCA DE REYES GRANDE", unit: "UND" },
+      { code: "31053", name: "ROSCA DE REYES MEDIANA", unit: "UND" },
+      { code: "31054", name: "ROSCA DE REYES PEQUEÑA", unit: "UND" },
+      { code: "20854", name: "SEMITAS CP", unit: "BANDEJA" },
+      { code: "30948", name: "GALLETA MATCHA", unit: "UND" },
+      { code: "20832", name: "FLAN DE COCO CP", unit: "UND" },
+      { code: "20779", name: "FLAN DE QUESO CP", unit: "UND" },
+      { code: "20858", name: "MARQUESOTE", unit: "UND" },
+      { code: "31022", name: "CHAMPURRADAS", unit: "UND" },
+      { code: "20875", name: "ENERGY BALL", unit: "UND" },
+      { code: "20836", name: "QUESADILLA COPANECA", unit: "UND" },
+      { code: "20886", name: "BOTE DE CHILE LA BRAVA 148 ML CP", unit: "UND" }
+    ];
+
+    const STORAGE_KEY = "welchez_cafe_products_v2";
+    const LEGACY_STORAGE_KEY = "welchez_cafe_products_v1";
+    const LOGO_STORAGE_KEY = "welchez_cafe_custom_logo_v1";
+
+    let products = [];
+    let customLogoDataUrl = null;
+
+    // 2. INICIALIZACIÓN AL CARGAR LA PÁGINA
+    window.addEventListener("DOMContentLoaded", () => {
+      loadProductsFromStorage();
+      loadCustomLogo();
+      initDefaultDates();
+      bindEvents();
+      renderProductsTable();
+      updateLivePreview();
+    });
+
+    function loadProductsFromStorage() {
+      try {
+        const savedV2 = localStorage.getItem(STORAGE_KEY);
+        if (savedV2) {
+          const parsed = JSON.parse(savedV2);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            products = parsed;
+            updateBadgeCount();
+            return;
+          }
+        }
+
+        // Si el usuario tenía datos en v1, fusionar sus productos personalizados con los 89 de DEFAULT_PRODUCTS
+        const savedV1 = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (savedV1) {
+          const parsedV1 = JSON.parse(savedV1);
+          if (Array.isArray(parsedV1) && parsedV1.length > 0) {
+            const mergedMap = new Map();
+            DEFAULT_PRODUCTS.forEach((p) => mergedMap.set(p.code, p));
+            parsedV1.forEach((p) => {
+              if (p && p.code && p.name && p.unit) {
+                mergedMap.set(p.code, p);
+              }
+            });
+            products = Array.from(mergedMap.values());
+            saveProductsToStorage();
+            return;
+          }
+        }
+      } catch (e) {
+        console.error("Error leyendo LocalStorage:", e);
+      }
+      products = [...DEFAULT_PRODUCTS];
+      saveProductsToStorage();
+    }
+
+    function saveProductsToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(products));
+        updateBadgeCount();
+      } catch (e) {
+        showToast("Error al guardar en memoria local", "error");
+      }
+    }
+
+    function updateBadgeCount() {
+      document.getElementById("total-products-badge").textContent = products.length;
+    }
+
+    function setPreviewZoom(scale) {
+      const mount = document.getElementById("live-preview-mount");
+      if (mount) {
+        mount.style.transform = `scale(${scale})`;
+      }
+    }
+
+    function updateBadgeCount() {
+      document.getElementById("total-products-badge").textContent = products.length;
+    }
+
+    // 3. FECHAS Y CÁLCULO DE VENCIMIENTO
+    function initDefaultDates() {
+      const today = new Date();
+      const yyyy = today.getFullYear();
+      const mm = String(today.getMonth() + 1).padStart(2, "0");
+      const dd = String(today.getDate()).padStart(2, "0");
+      document.getElementById("lbl-elab-date").value = `${yyyy}-${mm}-${dd}`;
+      calculateExpirationDate();
+    }
+
+    function setExpDays(days) {
+      document.getElementById("lbl-exp-days").value = days;
+      calculateExpirationDate();
+      updateLivePreview();
+    }
+
+    function calculateExpirationDate() {
+      const elabInput = document.getElementById("lbl-elab-date").value;
+      const days = parseInt(document.getElementById("lbl-exp-days").value, 10) || 0;
+
+      if (!elabInput) return { elabStr: "--/--/----", expStr: "--/--/----" };
+
+      const [year, month, day] = elabInput.split("-").map(Number);
+      const elabDate = new Date(year, month - 1, day);
+      const expDate = new Date(year, month - 1, day + days);
+
+      const elabStr = formatDateDDMMYYYY(elabDate);
+      const expStr = formatDateDDMMYYYY(expDate);
+
+      document.getElementById("lbl-exp-date-display").innerHTML = `
+        <span>${expStr}</span>
+        <span class="text-xs font-medium text-amber-700">+${days} día${days === 1 ? "" : "s"}</span>
+      `;
+
+      return { elabStr, expStr };
+    }
+
+    function formatDateDDMMYYYY(dateObj) {
+      const dd = String(dateObj.getDate()).padStart(2, "0");
+      const mm = String(dateObj.getMonth() + 1).padStart(2, "0");
+      const yyyy = dateObj.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    }
+
+    // 4. ENLACE DE EVENTOS EN TIEMPO REAL
+    function bindEvents() {
+      const inputsToWatch = ["lbl-code", "lbl-name", "lbl-unit", "lbl-elab-date", "lbl-exp-days", "lbl-qty"];
+      inputsToWatch.forEach((id) => {
+        document.getElementById(id).addEventListener("input", () => {
+          if (id === "lbl-unit") {
+            document.getElementById("qty-unit-hint").textContent = document.getElementById("lbl-unit").value;
+          }
+          calculateExpirationDate();
+          updateLivePreview();
+        });
+      });
+
+      // Si el usuario escribe un código exacto en el campo código, cargar automáticamente si existe
+      document.getElementById("lbl-code").addEventListener("change", (e) => {
+        const val = e.target.value.trim();
+        const found = products.find((p) => p.code.toLowerCase() === val.toLowerCase());
+        if (found) {
+          selectProductForLabel(found, false);
+        }
+      });
+
+      // Control de cantidad de copias
+      document.getElementById("lbl-copies").addEventListener("input", updateCopiesButtonText);
+
+      // Buscador rápido con autocompletado
+      const searchInput = document.getElementById("quick-search");
+      const dropdown = document.getElementById("search-dropdown");
+
+      searchInput.addEventListener("input", () => {
+        const q = searchInput.value.trim().toLowerCase();
+        if (!q) {
+          dropdown.classList.add("hidden");
+          return;
+        }
+        const matches = products.filter(
+          (p) => p.code.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)
+        );
+        renderSearchDropdown(matches);
+      });
+
+      searchInput.addEventListener("focus", () => {
+        const q = searchInput.value.trim().toLowerCase();
+        if (q) {
+          const matches = products.filter(
+            (p) => p.code.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)
+          );
+          renderSearchDropdown(matches);
+        }
+      });
+
+      document.addEventListener("click", (e) => {
+        if (!searchInput.contains(e.target) && !dropdown.contains(e.target)) {
+          dropdown.classList.add("hidden");
+        }
+      });
+    }
+
+    function renderSearchDropdown(matches) {
+      const dropdown = document.getElementById("search-dropdown");
+      if (matches.length === 0) {
+        dropdown.innerHTML = `<div class="px-4 py-3 text-xs text-stone-500">No se encontraron productos coincidentes.</div>`;
+        dropdown.classList.remove("hidden");
+        return;
+      }
+
+      dropdown.innerHTML = matches
+        .slice(0, 25)
+        .map(
+          (p) => `
+          <button type="button" onclick='selectProductByCode("${escapeHtml(p.code)}")'
+            class="w-full text-left px-4 py-2.5 hover:bg-amber-50 flex items-center justify-between gap-2 transition cursor-pointer">
+            <div>
+              <span class="inline-block font-mono text-xs font-bold bg-stone-800 text-white px-2 py-0.5 rounded mr-2">${escapeHtml(p.code)}</span>
+              <span class="text-sm font-semibold text-stone-800">${escapeHtml(p.name)}</span>
+            </div>
+            <span class="text-xs font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">${escapeHtml(p.unit)}</span>
+          </button>
+        `
+        )
+        .join("");
+      dropdown.classList.remove("hidden");
+    }
+
+    function selectProductByCode(code) {
+      const prod = products.find((p) => p.code === code);
+      if (prod) {
+        selectProductForLabel(prod, true);
+      }
+    }
+
+    function selectProductForLabel(prod, showNotification = true) {
+      document.getElementById("lbl-code").value = prod.code;
+      document.getElementById("lbl-name").value = prod.name;
+      document.getElementById("lbl-unit").value = prod.unit;
+      document.getElementById("qty-unit-hint").textContent = prod.unit;
+      document.getElementById("quick-search").value = `${prod.code} - ${prod.name}`;
+      document.getElementById("search-dropdown").classList.add("hidden");
+
+      updateLivePreview();
+      if (showNotification) {
+        showToast(`Cargado: ${prod.code} — ${prod.name}`, "success");
+      }
+    }
+
+    function clearSearchInput() {
+      document.getElementById("quick-search").value = "";
+      document.getElementById("search-dropdown").classList.add("hidden");
+      document.getElementById("quick-search").focus();
+    }
+
+    function changeCopies(delta) {
+      const input = document.getElementById("lbl-copies");
+      const current = parseInt(input.value, 10) || 1;
+      const next = Math.max(1, Math.min(500, current + delta));
+      input.value = next;
+      updateCopiesButtonText();
+    }
+
+    function updateCopiesButtonText() {
+      const count = Math.max(1, parseInt(document.getElementById("lbl-copies").value, 10) || 1);
+      document.getElementById("btn-copies-text").textContent = `${count} Viñeta${count === 1 ? "" : "s"}`;
+    }
+
+    // 5. CONSTRUCCIÓN DE LA ETIQUETA TÉRMICA (50mm x 40mm)
+    function createLabelElement(uniqueIdSuffix) {
+      const code = (document.getElementById("lbl-code").value || "00000").trim();
+      const name = (document.getElementById("lbl-name").value || "PRODUCTO").trim().toUpperCase();
+      const unit = (document.getElementById("lbl-unit").value || "LBS").trim().toUpperCase();
+      const qtyRaw = (document.getElementById("lbl-qty").value || "0").trim();
+      const { elabStr, expStr } = calculateExpirationDate();
+
+      // Ajuste dinámico de tamaño de fuente según la longitud del nombre para que nunca desborde los 50mm
+      let nameFontSize = "3.85mm";
+      if (name.length > 32) {
+        nameFontSize = "2.55mm";
+      } else if (name.length > 24) {
+        nameFontSize = "2.95mm";
+      } else if (name.length > 17) {
+        nameFontSize = "3.35mm";
+      }
+
+      const wrapper = document.createElement("div");
+      wrapper.className = "thermal-label";
+
+      // Logo: SVG personalizado de "Welchez —CAFÉ—" o imagen subida por el usuario
+      const logoHtml = customLogoDataUrl
+        ? `<img src="${customLogoDataUrl}" alt="Logo" style="max-height: 11.5mm; max-width: 22mm; object-fit: contain;" />`
+        : `
+          <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1;">
+            <span class="label-font-script" style="font-size: 6.8mm; color: #111; letter-spacing: -0.2px; line-height: 0.85;">Welchez</span>
+            <div style="display:flex; align-items:center; gap: 1mm; margin-top: 0.4mm;">
+              <span style="display:inline-block; width: 3.5mm; height: 0.35mm; background:#111;"></span>
+              <span style="font-family: 'Inter', sans-serif; font-size: 2.1mm; font-weight: 700; letter-spacing: 0.5px; color:#111;">CAFÉ</span>
+              <span style="display:inline-block; width: 3.5mm; height: 0.35mm; background:#111;"></span>
+            </div>
+          </div>
+        `;
+
+      const topBarcodeId = `bc-top-${uniqueIdSuffix}`;
+      const bottomBarcodeId = `bc-bot-${uniqueIdSuffix}`;
+
+      wrapper.innerHTML = `
+        <!-- FILA SUPERIOR: Código de barras producto (izq) + Logo Welchez Café (der) -->
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; width:100%; height: 12.2mm;">
+          <div style="display:flex; flex-direction:column; align-items:center; max-width: 23mm;">
+            <svg id="${topBarcodeId}" style="width: 21mm; height: 6.8mm; display:block;"></svg>
+            <span class="label-font-condensed" style="font-size: 3.7mm; font-weight: 700; line-height: 1.05; margin-top: 0.4mm; letter-spacing: 0.3px;">
+              ${escapeHtml(code)}
+            </span>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:flex-end; padding-top: 0.2mm; max-width: 22.5mm;">
+            ${logoHtml}
+          </div>
+        </div>
+
+        <!-- FILA CENTRAL: Nombre del Producto -->
+        <div style="width:100%; text-align:center; display:flex; align-items:center; justify-content:center; min-height: 8.2mm; max-height: 9.5mm; padding: 0 0.5mm;">
+          <div class="label-font-condensed" style="font-size: ${nameFontSize}; font-weight: 700; line-height: 1.05; text-transform: uppercase; word-break: break-word;">
+            ${escapeHtml(name)}
+          </div>
+        </div>
+
+        <!-- FILA INFERIOR: Fechas (izq) + Código barras y Cantidad/UM (der) -->
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; width:100%; height: 14.5mm;">
+          <!-- Bloque Fechas -->
+          <div style="display:flex; flex-direction:column; justify-content:flex-end; line-height: 1.08;">
+            <span class="label-font-condensed" style="font-size: 2.05mm; font-weight: 700; letter-spacing: 0.1px;">FECHA ELABORACION</span>
+            <span class="label-font-condensed" style="font-size: 3.25mm; font-weight: 700; margin-bottom: 0.7mm;">${elabStr}</span>
+            <span class="label-font-condensed" style="font-size: 2.05mm; font-weight: 700; letter-spacing: 0.1px;">FECHA DE VENCIMIENTO</span>
+            <span class="label-font-condensed" style="font-size: 3.25mm; font-weight: 700;">${expStr}</span>
+          </div>
+
+          <!-- Bloque Cantidad y Código de Barras Inferior -->
+          <div style="display:flex; flex-direction:column; align-items:flex-end; justify-content:flex-end; max-width: 23.5mm;">
+            <svg id="${bottomBarcodeId}" style="width: 21mm; height: 6.5mm; display:block;"></svg>
+            <div class="label-font-condensed" style="font-weight: 700; line-height: 1; margin-top: 0.5mm; white-space: nowrap;">
+              <span style="font-size: 4.1mm;">${escapeHtml(qtyRaw)}</span>
+              <span style="font-size: 3.1mm; margin-left: 0.4mm;">${escapeHtml(unit)}</span>
+            </div>
+          </div>
+        </div>
+      `;
+
+      // Renderizar ambos códigos de barras con JsBarcode después de insertar en el DOM
+      setTimeout(() => {
+        try {
+          const topSvg = document.getElementById(topBarcodeId);
+          if (topSvg) {
+            JsBarcode(topSvg, code || "00000", {
+              format: "CODE128",
+              displayValue: false,
+              margin: 0,
+              width: 1.4,
+              height: 26,
+              lineColor: "#000000"
+            });
+          }
+
+          const botSvg = document.getElementById(bottomBarcodeId);
+          if (botSvg) {
+            const cleanQtyBarcode = qtyRaw.replace(/[^0-9A-Za-z.-]/g, "") || "0";
+            JsBarcode(botSvg, cleanQtyBarcode, {
+              format: "CODE128",
+              displayValue: false,
+              margin: 0,
+              width: 1.4,
+              height: 25,
+              lineColor: "#000000"
+            });
+          }
+        } catch (err) {
+          console.warn("Error generando código de barras:", err);
+        }
+      }, 0);
+
+      return wrapper;
+    }
+
+    function updateLivePreview() {
+      const mount = document.getElementById("live-preview-mount");
+      mount.innerHTML = "";
+      const labelEl = createLabelElement("preview");
+      mount.appendChild(labelEl);
+    }
+
+    // 6. IMPRESIÓN DE N VIÑETAS
+    function printLabels() {
+      const copies = Math.max(1, Math.min(500, parseInt(document.getElementById("lbl-copies").value, 10) || 1));
+      const printArea = document.getElementById("print-area");
+      printArea.innerHTML = "";
+
+      for (let i = 0; i < copies; i++) {
+        const pageDiv = document.createElement("div");
+        pageDiv.className = "print-label-page";
+        const labelEl = createLabelElement(`print-${i}`);
+        pageDiv.appendChild(labelEl);
+        printArea.appendChild(pageDiv);
+      }
+
+      // Esperar brevemente a que JsBarcode dibuje los SVG antes de abrir el diálogo de impresión
+      setTimeout(() => {
+        window.print();
+      }, 150);
+    }
+
+    // 7. LOGO PERSONALIZADO OPCIONAL
+    function handleLogoUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        customLogoDataUrl = e.target.result;
+        localStorage.setItem(LOGO_STORAGE_KEY, customLogoDataUrl);
+        document.getElementById("reset-logo-btn").classList.remove("hidden");
+        updateLivePreview();
+        showToast("Logo personalizado actualizado", "success");
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function loadCustomLogo() {
+      const savedLogo = localStorage.getItem(LOGO_STORAGE_KEY);
+      if (savedLogo) {
+        customLogoDataUrl = savedLogo;
+        document.getElementById("reset-logo-btn").classList.remove("hidden");
+      }
+    }
+
+    function resetCustomLogo() {
+      customLogoDataUrl = null;
+      localStorage.removeItem(LOGO_STORAGE_KEY);
+      document.getElementById("reset-logo-btn").classList.add("hidden");
+      updateLivePreview();
+      showToast("Logo Welchez Café restaurado", "info");
+    }
+
+    // 8. GESTIÓN CRUD DE LA BASE DE DATOS DE PRODUCTOS
+    function renderProductsTable() {
+      const filterText = (document.getElementById("db-filter-input").value || "").trim().toLowerCase();
+      const unitFilter = (document.getElementById("db-unit-filter")?.value || "").trim().toUpperCase();
+      const tbody = document.getElementById("products-table-body");
+
+      const filtered = products.filter((p) => {
+        const matchesText = p.code.toLowerCase().includes(filterText) || p.name.toLowerCase().includes(filterText);
+        const matchesUnit = !unitFilter || p.unit.toUpperCase() === unitFilter;
+        return matchesText && matchesUnit;
+      });
+
+      document.getElementById("filtered-count").textContent = filtered.length;
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="4" class="py-8 text-center text-stone-500">
+              No se encontraron productos con los filtros seleccionados.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = filtered
+        .map(
+          (p) => `
+          <tr class="hover:bg-amber-50/60 transition">
+            <td class="py-2.5 px-4 font-mono font-bold text-stone-900">${escapeHtml(p.code)}</td>
+            <td class="py-2.5 px-4 font-semibold text-stone-800">${escapeHtml(p.name)}</td>
+            <td class="py-2.5 px-4 text-center">
+              <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-stone-200 text-stone-800">
+                ${escapeHtml(p.unit)}
+              </span>
+            </td>
+            <td class="py-2.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+              <button type="button" onclick='loadFromDbToPrint("${escapeHtml(p.code)}")'
+                class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#2c1e16] hover:bg-amber-800 text-white transition cursor-pointer"
+                title="Cargar en impresora">
+                🖨️ Imprimir
+              </button>
+              <button type="button" onclick='editProduct("${escapeHtml(p.code)}")'
+                class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 transition cursor-pointer"
+                title="Editar producto">
+                ✏️ Editar
+              </button>
+              <button type="button" onclick='confirmDeleteProduct("${escapeHtml(p.code)}")'
+                class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-100 hover:bg-red-200 text-red-800 transition cursor-pointer"
+                title="Eliminar producto">
+                🗑️
+              </button>
+            </td>
+          </tr>
+        `
+        )
+        .join("");
+    }
+
+    function saveProduct(event) {
+      event.preventDefault();
+      const originalCode = document.getElementById("edit-original-code").value.trim();
+      const code = document.getElementById("db-code").value.trim();
+      const name = document.getElementById("db-name").value.trim().toUpperCase();
+      const unit = document.getElementById("db-unit").value.trim().toUpperCase();
+
+      if (!code || !name || !unit) {
+        showToast("Todos los campos son obligatorios", "error");
+        return;
+      }
+
+      if (originalCode) {
+        // Modo edición
+        const duplicate = products.find((p) => p.code === code && p.code !== originalCode);
+        if (duplicate) {
+          showToast(`Ya existe otro producto con el código ${code}`, "error");
+          return;
+        }
+        const idx = products.findIndex((p) => p.code === originalCode);
+        if (idx !== -1) {
+          products[idx] = { code, name, unit };
+          showToast(`Producto ${code} actualizado`, "success");
+        }
+      } else {
+        // Modo creación
+        const exists = products.find((p) => p.code === code);
+        if (exists) {
+          showToast(`El código ${code} ya está registrado (${exists.name})`, "error");
+          return;
+        }
+        products.unshift({ code, name, unit });
+        showToast(`Producto ${code} guardado correctamente`, "success");
+      }
+
+      saveProductsToStorage();
+      resetProductForm();
+      renderProductsTable();
+    }
+
+    function editProduct(code) {
+      const prod = products.find((p) => p.code === code);
+      if (!prod) return;
+
+      document.getElementById("edit-original-code").value = prod.code;
+      document.getElementById("db-code").value = prod.code;
+      document.getElementById("db-name").value = prod.name;
+      document.getElementById("db-unit").value = prod.unit;
+
+      document.getElementById("form-db-title").textContent = `Editando Producto: ${prod.code}`;
+      document.getElementById("btn-save-product").textContent = "Actualizar";
+      document.getElementById("btn-cancel-edit").classList.remove("hidden");
+      document.getElementById("db-code").focus();
+    }
+
+    function resetProductForm() {
+      document.getElementById("edit-original-code").value = "";
+      document.getElementById("product-form").reset();
+      document.getElementById("form-db-title").textContent = "Agregar Nuevo Producto";
+      document.getElementById("btn-save-product").textContent = "Guardar";
+      document.getElementById("btn-cancel-edit").classList.add("hidden");
+    }
+
+    function confirmDeleteProduct(code) {
+      const prod = products.find((p) => p.code === code);
+      if (!prod) return;
+
+      openConfirmModal(
+        "Eliminar Producto",
+        `¿Deseas eliminar "${prod.code} - ${prod.name}" de la base de datos?`,
+        () => {
+          products = products.filter((p) => p.code !== code);
+          saveProductsToStorage();
+          renderProductsTable();
+          showToast(`Producto ${code} eliminado`, "info");
+        }
+      );
+    }
+
+    function loadFromDbToPrint(code) {
+      const prod = products.find((p) => p.code === code);
+      if (!prod) return;
+      selectProductForLabel(prod, true);
+      switchTab("print");
+    }
+
+    function confirmRestoreDefaultDB() {
+      openConfirmModal(
+        "Restaurar Base de Datos Inicial",
+        "Se restaurarán los 89 productos originales de Welchez Café. ¿Deseas continuar?",
+        () => {
+          products = [...DEFAULT_PRODUCTS];
+          saveProductsToStorage();
+          renderProductsTable();
+          showToast("Base de datos original restaurada (89 productos)", "success");
+        }
+      );
+    }
+
+    function exportDatabase() {
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(products, null, 2));
+      const dlAnchor = document.createElement("a");
+      dlAnchor.setAttribute("href", dataStr);
+      dlAnchor.setAttribute("download", "base_productos_welchez_cafe.json");
+      document.body.appendChild(dlAnchor);
+      dlAnchor.click();
+      dlAnchor.remove();
+      showToast("Archivo JSON descargado", "success");
+    }
+
+    function importDatabase(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (!Array.isArray(imported)) throw new Error("Formato inválido");
+          const valid = imported.filter((item) => item.code && item.name && item.unit);
+          if (valid.length === 0) throw new Error("No hay productos válidos");
+          products = valid.map((item) => ({
+            code: String(item.code).trim(),
+            name: String(item.name).trim().toUpperCase(),
+            unit: String(item.unit).trim().toUpperCase()
+          }));
+          saveProductsToStorage();
+          renderProductsTable();
+          showToast(`Se importaron ${products.length} productos`, "success");
+        } catch (err) {
+          showToast("El archivo JSON no tiene un formato válido", "error");
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = "";
+    }
+
+    // 9. NAVEGACIÓN ENTRE PESTAÑAS Y UTILIDADES UI
+    function switchTab(tab) {
+      const secPrint = document.getElementById("section-print");
+      const secDb = document.getElementById("section-db");
+      const btnPrint = document.getElementById("tab-btn-print");
+      const btnDb = document.getElementById("tab-btn-db");
+
+      if (tab === "print") {
+        secPrint.classList.remove("hidden");
+        secDb.classList.add("hidden");
+        btnPrint.className = "px-4 py-2 rounded-lg text-sm font-semibold transition-all bg-amber-600 text-white shadow";
+        btnDb.className = "px-4 py-2 rounded-lg text-sm font-semibold transition-all text-amber-100/80 hover:text-white";
+        updateLivePreview();
+      } else {
+        secPrint.classList.add("hidden");
+        secDb.classList.remove("hidden");
+        btnDb.className = "px-4 py-2 rounded-lg text-sm font-semibold transition-all bg-amber-600 text-white shadow";
+        btnPrint.className = "px-4 py-2 rounded-lg text-sm font-semibold transition-all text-amber-100/80 hover:text-white";
+        renderProductsTable();
+      }
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById("confirm-title").textContent = title;
+      document.getElementById("confirm-message").textContent = message;
+      const modal = document.getElementById("confirm-modal");
+      const acceptBtn = document.getElementById("confirm-accept-btn");
+
+      acceptBtn.onclick = () => {
+        closeConfirmModal();
+        onConfirm();
+      };
+      modal.classList.remove("hidden");
+    }
+
+    function closeConfirmModal() {
+      document.getElementById("confirm-modal").classList.add("hidden");
+    }
+
+    function showToast(message, type = "info") {
+      const container = document.getElementById("toast-container");
+      const colors = {
+        success: "bg-emerald-800 text-white border-emerald-600",
+        error: "bg-red-800 text-white border-red-600",
+        info: "bg-stone-800 text-white border-stone-600"
+      };
+      const toast = document.createElement("div");
+      toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg border text-xs font-semibold transition-all ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = "0";
+        setTimeout(() => toast.remove(), 300);
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+  </script>
+</body>
+</html>
